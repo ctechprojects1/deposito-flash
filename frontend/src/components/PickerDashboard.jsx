@@ -13,6 +13,7 @@ import {
 } from "../services/api";
 import { useAuth } from "../AuthContext";
 import { refProduto } from "../refProduto";
+import { esc, imprimirLista } from "../imprimirLista";
 import useAutoRefresh from "../hooks/useAutoRefresh";
 
 // Intervalo da atualização automática (sem F5).
@@ -306,14 +307,19 @@ function Checklist({ id, onVoltar }) {
               </div>
             )}
           </div>
-          {s.tem_documento && (
-            <button
-              className="btn-ghost text-sm"
-              onClick={() => abrirDocumentoSolicitacao(id).catch(() => setErro("Não foi possível abrir o documento."))}
-            >
-              Ver documento
+          <div className="flex flex-wrap gap-2">
+            <button className="btn-ghost text-sm" onClick={() => imprimirSeparacao(s)}>
+              🖨️ Imprimir lista
             </button>
-          )}
+            {s.tem_documento && (
+              <button
+                className="btn-ghost text-sm"
+                onClick={() => abrirDocumentoSolicitacao(id).catch(() => setErro("Não foi possível abrir o documento."))}
+              >
+                Ver documento
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="mt-4">
@@ -463,6 +469,32 @@ ${semBaixa} item(ns) marcado(s) como NÃO separado(s) ou separado(s) na loja fic
 // (sem baixa no depósito), mas aparece como resolvido.
 const SEPARADO_NA_LOJA = "Separado na loja";
 const naLoja = (item) => item.nao_separado && (item.motivo_nao_separado || "").startsWith(SEPARADO_NA_LOJA);
+
+/**
+ * Lista da separação para imprimir/PDF, a qualquer momento (ex.: a lista da
+ * aba Vendas se perdeu): itens na ordem dos endereços, com quanto retirar.
+ */
+function imprimirSeparacao(s) {
+  const natural = (a, b) => String(a || "~").localeCompare(String(b || "~"), "pt-BR", { numeric: true, sensitivity: "base" });
+  const itens = [...s.itens].sort((a, b) => natural(a.endereco, b.endereco) || natural(a.produto, b.produto));
+  const tipo = TIPOS[s.tipo_documento] || s.tipo_documento || "";
+  let h = `<h1>Separação #${s.id}${tipo ? ` — ${esc(tipo)}` : ""}</h1><div class="sub">${esc(s.destino || "")} · ${s.total_itens} item(ns) · criada ${esc(
+    s.criada_em || ""
+  )} · impressa em ${esc(new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}</div>`;
+  for (const it of itens) {
+    const ref = refProduto(it);
+    const anuncio = (it.skus_venda || []).filter((x) => x !== it.sku && x !== it.codigo_microvix);
+    const codigos = [`cód. ${it.codigo_microvix}`, ref && `ref. ${ref}`, ...anuncio.map((x) => `SKU anúncio ${x}`)].filter(Boolean).join(" · ");
+    const situacao = it.retirado ? " · <b>já retirado</b>" : it.nao_separado ? ` · <span class="alerta">não separado: ${esc(it.motivo_nao_separado || "")}</span>` : "";
+    h += `<div class="linha"><div class="caixa"></div><div class="corpo"><div class="nome">${esc(it.produto || it.descricao_documento)}</div><div class="meta forte">${
+      it.endereco ? esc(it.endereco) : '<span class="alerta">SEM ENDEREÇO</span>'
+    }</div><div class="meta">${esc(codigos)}${situacao}</div></div><div class="qtd">${it.quantidade_solicitada}</div></div>`;
+  }
+  if (s.observacao) {
+    h += `<div class="grupo" style="background:#c62828">Observação</div><div class="meta" style="white-space:pre-line;font-size:12px;color:#1e293b">${esc(s.observacao)}</div>`;
+  }
+  imprimirLista(`Separação #${s.id}`, h);
+}
 
 // Motivos prontos para finalizar com itens pendentes (chips) — "Outro" pede texto.
 const MOTIVOS_PENDENTES = [
